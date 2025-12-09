@@ -1,0 +1,127 @@
+#Cambiar en el código: "(Cambiar por el nombre de tu red), (Cambiar por la contraseña de tu red), (Cambiar por la ip cliente), (Cambiar por la ip del host)"
+#include <WiFiS3.h>
+#include <AccelStepper.h>
+
+#define NOTE_C4  262
+#define NOTE_G3  196
+#define NOTE_B3  247
+
+AccelStepper motor(AccelStepper::HALF4WIRE, 4,5,6,7);
+AccelStepper motor1(AccelStepper::HALF4WIRE, 8,11,10,12);
+
+const int pasosPorVuelta = 2048;
+
+const int trig1 = 2;
+const int echo1 = 3;
+const int pirPin = 13;
+const int ledPin = A0;
+const int speaker = A5;
+
+int pirState = LOW;
+int contador = 0;
+
+char ssid[] = "(Cambiar por el nombre de tu red)";
+char pass[] = "(Cambiar por la contraseña de tu red)";
+WiFiClient client;
+unsigned long lastSensorRead = 0;
+int d1 = 999;
+
+// ===============================================
+void setup() {
+  Serial.begin(9600);
+
+  pinMode(pirPin, INPUT);
+  pinMode(ledPin, OUTPUT);
+  pinMode(trig1, OUTPUT);
+  pinMode(echo1, INPUT);
+
+  motor.setMaxSpeed(4000);
+  motor.setAcceleration(800);
+  motor.setSpeed(1000);
+
+  motor1.setMaxSpeed(4000);
+  motor1.setAcceleration(800);
+  motor1.setSpeed(1000);
+
+  motor.moveTo(pasosPorVuelta * 2);
+  motor1.moveTo(-pasosPorVuelta * 2);
+
+  WiFi.begin(ssid, pass);
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(200);
+  }
+
+  tone(speaker, NOTE_C4, 300);
+}
+
+// ===============================================
+void loop() {
+
+  // ===== Leer distancia cada 60ms =====
+  if (millis() - lastSensorRead >= 60) {
+    lastSensorRead = millis();
+    d1 = medirDistancia(trig1, echo1);
+  }
+
+  int val = digitalRead(pirPin);
+
+  // ===== Debug =====
+  Serial.print("Distancia: ");
+  Serial.print(d1);
+  Serial.print("cm | PIR=");
+  Serial.print(val);
+  Serial.print(" | Contador=");
+  Serial.println(contador);
+
+  // ===== Motores funcionan indefinidamente =====
+  motor.runSpeedToPosition();
+  motor1.runSpeedToPosition();
+
+// ===== Dirección motores =====
+if (motor.distanceToGo() == 0) {
+  if (d1 < 50) {   // persona cerca → abrir puertas
+    motor.moveTo(4096);
+    motor1.moveTo(-4096);
+  } else {         // nadie cerca → cerrar puertas
+    motor.moveTo(0);
+    motor1.moveTo(0);
+  }
+}
+
+  // ===== Lógica Sensor PIR =====
+  if (val == HIGH) {
+    digitalWrite(ledPin, HIGH);
+
+    if (pirState == LOW && d1 < 20) {
+      pirState = HIGH;
+      contador++;
+
+      String url = "/SmartEntry/guardar.php?valor=" + String(contador);
+      if (client.connect("(Cambiar por la ip cliente)", 80)) {
+        client.print("GET " + url + " HTTP/1.1\r\n");
+        client.print("Host: (Cambiar por la ip del host)\r\n");
+        client.print("Connection: close\r\n\r\n");
+      }
+
+      tone(speaker, NOTE_C4, 300);
+      delay(350);
+    }
+  } else {
+    digitalWrite(ledPin, LOW);
+    pirState = LOW;
+  }
+}
+
+
+// ================================
+int medirDistancia(int trig, int echo) {
+  digitalWrite(trig, LOW);
+  delayMicroseconds(3);
+  digitalWrite(trig, HIGH);
+  delayMicroseconds(12);
+  digitalWrite(trig, LOW);
+
+  long tiempo = pulseIn(echo, HIGH, 8000);
+  if (tiempo == 0) return 300;
+  return tiempo / 58;
+}
